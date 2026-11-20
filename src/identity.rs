@@ -13,7 +13,7 @@ use libp2p_identity::PeerId;
 use crate::error::{Error, Result};
 use crate::{Did, Document, EncryptionKey, MaError, SigningKey, VerificationMethod};
 
-// ─── DID identity generation (from ma-did) ──────────────────────────────────
+// ─── DID identity generation ────────────────────────────────────────────────
 
 /// A generated DID identity with keys and a signed document.
 ///

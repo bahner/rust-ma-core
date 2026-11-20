@@ -82,6 +82,8 @@ are additionally guarded by `#[cfg(not(target_arch = "wasm32"))]`.
 ## Key design rules
 
 - **`#![forbid(unsafe_code)]`** — no unsafe anywhere.
+- **`ma-did` does not exist.** It was merged into this crate. Never add a
+  `ma-did` dependency or reintroduce DID primitives in a separate crate.
 - `pub use acl::…` re-exports in `lib.rs` **must** be wrapped in
   `#[cfg(feature = "acl")]` — the `acl` module itself is feature-gated and
   will not exist otherwise.

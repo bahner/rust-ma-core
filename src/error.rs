@@ -2,7 +2,7 @@
 
 use thiserror::Error;
 
-// ─── Primitive DID/message errors (from ma-did) ─────────────────────────────
+// ─── Primitive DID/message errors ───────────────────────────────────────────
 
 pub type MaResult<T> = std::result::Result<T, MaError>;
 
