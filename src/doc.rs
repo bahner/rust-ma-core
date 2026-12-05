@@ -1,5 +1,5 @@
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use ipld_core::ipld::Ipld;
+use ml_dsa::{KeyInit as _, MlDsa65, Signature as MlDsaSignature, Verifier as _, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use web_time::{SystemTime, UNIX_EPOCH};
@@ -7,14 +7,15 @@ use web_time::{SystemTime, UNIX_EPOCH};
 use crate::{
     did::Did,
     error::{MaError, MaResult as Result},
-    key::{EncryptionKey, SigningKey, CODEC_ED25519_PUB, CODEC_EDDSA_SIG, CODEC_X25519_PUB},
-    multiformat::{
-        public_key_multibase_decode, signature_multibase_decode, signature_multibase_encode,
+    key::{
+        EncryptionKey, SigningKey, CODEC_ML_DSA_65_PUB, CODEC_ML_KEM_768_PUB,
+        ML_DSA_65_PUBLIC_KEY_LEN, ML_KEM_768_PUBLIC_KEY_LEN,
     },
+    multiformat::{multibase_decode, multibase_encode, public_key_multibase_decode},
 };
 
 pub const DEFAULT_DID_CONTEXT: &[&str] = &["https://www.w3.org/ns/did/v1.1"];
-pub const DEFAULT_PROOF_TYPE: &str = "MultiformatSignature2023";
+pub const DEFAULT_PROOF_TYPE: &str = "MLDSASignature2026";
 pub const DEFAULT_PROOF_PURPOSE: &str = "assertionMethod";
 
 /// Returns the current UTC time as an RFC 3339 string with whole-second precision.
@@ -222,7 +223,7 @@ fn is_valid_rfc3339_utc(value: &str) -> bool {
 /// A `did:ma:` DID document.
 ///
 /// Contains verification methods, proof, and optional extension data.
-/// Documents are signed with Ed25519 over a BLAKE3 hash of the dag-cbor-serialized
+/// Documents are signed with ML-DSA-65 over a BLAKE3 hash of the dag-cbor-serialized
 /// payload (all fields except `proof`).
 ///
 /// # Examples
@@ -393,7 +394,7 @@ impl Document {
         self.updated_at = now_iso_utc();
     }
 
-    pub fn assertion_method_public_key(&self) -> Result<VerifyingKey> {
+    pub fn assertion_method_public_key(&self) -> Result<VerifyingKey<MlDsa65>> {
         let assertion_id = self
             .assertion_method
             .first()
@@ -401,49 +402,48 @@ impl Document {
         self.verifying_key_for_method(assertion_id)
     }
 
-    fn verifying_key_for_method(&self, method_id: &str) -> Result<VerifyingKey> {
+    fn verifying_key_for_method(&self, method_id: &str) -> Result<VerifyingKey<MlDsa65>> {
         let vm = self.get_verification_method_by_id(method_id)?;
         let (codec, public_key_bytes) = public_key_multibase_decode(&vm.public_key_multibase)?;
-        if codec != CODEC_ED25519_PUB {
+        if codec != CODEC_ML_DSA_65_PUB {
             return Err(MaError::InvalidMulticodec {
-                expected: CODEC_ED25519_PUB,
+                expected: CODEC_ML_DSA_65_PUB,
                 actual: codec,
             });
         }
 
-        let key_len = public_key_bytes.len();
-        let bytes: [u8; 32] =
-            public_key_bytes
-                .try_into()
-                .map_err(|_| MaError::InvalidKeyLength {
-                    expected: 32,
-                    actual: key_len,
-                })?;
+        if public_key_bytes.len() != ML_DSA_65_PUBLIC_KEY_LEN {
+            return Err(MaError::InvalidKeyLength {
+                expected: ML_DSA_65_PUBLIC_KEY_LEN,
+                actual: public_key_bytes.len(),
+            });
+        }
 
-        VerifyingKey::from_bytes(&bytes).map_err(|_| MaError::Crypto)
+        VerifyingKey::<MlDsa65>::new_from_slice(&public_key_bytes).map_err(|_| MaError::Crypto)
     }
 
-    pub fn key_agreement_public_key_bytes(&self) -> Result<[u8; 32]> {
+    pub fn key_agreement_public_key_bytes(&self) -> Result<Vec<u8>> {
         let agreement_id = self
             .key_agreement
             .first()
             .ok_or_else(|| MaError::UnknownVerificationMethod("keyAgreement".to_string()))?;
         let vm = self.get_verification_method_by_id(agreement_id)?;
         let (codec, public_key_bytes) = public_key_multibase_decode(&vm.public_key_multibase)?;
-        if codec != CODEC_X25519_PUB {
+        if codec != CODEC_ML_KEM_768_PUB {
             return Err(MaError::InvalidMulticodec {
-                expected: CODEC_X25519_PUB,
+                expected: CODEC_ML_KEM_768_PUB,
                 actual: codec,
             });
         }
 
-        let key_len = public_key_bytes.len();
-        public_key_bytes
-            .try_into()
-            .map_err(|_| MaError::InvalidKeyLength {
-                expected: 32,
-                actual: key_len,
-            })
+        if public_key_bytes.len() != ML_KEM_768_PUBLIC_KEY_LEN {
+            return Err(MaError::InvalidKeyLength {
+                expected: ML_KEM_768_PUBLIC_KEY_LEN,
+                actual: public_key_bytes.len(),
+            });
+        }
+
+        Ok(public_key_bytes)
     }
 
     #[must_use]
@@ -471,7 +471,7 @@ impl Document {
         }
 
         let signature = signing_key.sign(&self.payload_hash()?);
-        let proof_value = signature_multibase_encode(CODEC_EDDSA_SIG, &signature);
+        let proof_value = multibase_encode(&signature);
         self.proof = Proof::new(proof_value, verification_method.id.clone());
         Ok(())
     }
@@ -489,12 +489,10 @@ impl Document {
             ));
         }
 
-        let (codec, sig_bytes) = signature_multibase_decode(&self.proof.proof_value)?;
-        if codec != CODEC_EDDSA_SIG {
-            return Err(MaError::InvalidDocumentSignature);
-        }
-        let signature =
-            Signature::from_slice(&sig_bytes).map_err(|_| MaError::InvalidDocumentSignature)?;
+        let sig_bytes = multibase_decode(&self.proof.proof_value)
+            .map_err(|_| MaError::InvalidDocumentSignature)?;
+        let signature = MlDsaSignature::<MlDsa65>::try_from(sig_bytes.as_slice())
+            .map_err(|_| MaError::InvalidDocumentSignature)?;
         if !self
             .assertion_method
             .contains(&self.proof.verification_method)
@@ -552,8 +550,8 @@ impl Document {
             ));
         }
 
-        self.validate_relationships(&self.assertion_method, CODEC_ED25519_PUB)?;
-        self.validate_relationships(&self.key_agreement, CODEC_X25519_PUB)?;
+        self.validate_relationships(&self.assertion_method, CODEC_ML_DSA_65_PUB)?;
+        self.validate_relationships(&self.key_agreement, CODEC_ML_KEM_768_PUB)?;
 
         Ok(())
     }
@@ -816,8 +814,8 @@ mod tests {
         assert!(matches!(
             document.validate(),
             Err(MaError::InvalidMulticodec {
-                expected: CODEC_ED25519_PUB,
-                actual: CODEC_X25519_PUB,
+                expected: CODEC_ML_DSA_65_PUB,
+                actual: CODEC_ML_KEM_768_PUB,
             })
         ));
 
@@ -826,8 +824,8 @@ mod tests {
         assert!(matches!(
             document.validate(),
             Err(MaError::InvalidMulticodec {
-                expected: CODEC_X25519_PUB,
-                actual: CODEC_ED25519_PUB,
+                expected: CODEC_ML_KEM_768_PUB,
+                actual: CODEC_ML_DSA_65_PUB,
             })
         ));
     }

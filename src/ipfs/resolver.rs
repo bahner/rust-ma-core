@@ -61,9 +61,7 @@ pub fn parse_document_bytes(bytes: &[u8]) -> std::result::Result<Document, Strin
 #[cfg(test)]
 mod tests {
     use super::parse_document_bytes;
-    use crate::{
-        generate_identity_from_secret, multiformat::signature_multibase_encode, CODEC_EDDSA_SIG,
-    };
+    use crate::{generate_identity_from_secret, multiformat::multibase_encode};
 
     #[test]
     fn parses_dag_cbor_documents() {
@@ -135,7 +133,7 @@ mod tests {
     fn rejects_document_with_invalid_signature() {
         let identity = generate_identity_from_secret([17u8; 32]).expect("identity");
         let mut document = identity.document;
-        document.proof.proof_value = signature_multibase_encode(CODEC_EDDSA_SIG, &[0; 64]);
+        document.proof.proof_value = multibase_encode(&[0u8; crate::key::ML_DSA_65_SIGNATURE_LEN]);
 
         let err = parse_document_bytes(&document.encode().expect("cbor"))
             .expect_err("invalid signature must fail proof verification");

@@ -2,21 +2,19 @@ use chacha20poly1305::{
     aead::{Aead, Generate, KeyInit},
     Key, XChaCha20Poly1305, XNonce,
 };
-use ed25519_dalek::{Signature, Verifier};
+use ml_dsa::{MlDsa65, Signature as MlDsaSignature, Verifier as _};
 use nanoid::nanoid;
 use rand::{rand_core::UnwrapErr, rngs::SysRng};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use web_time::{SystemTime, UNIX_EPOCH};
 
-use x25519_dalek::{PublicKey as X25519PublicKey, StaticSecret};
-
 use crate::{
     constants,
     did::Did,
     doc::Document,
     error::{MaError, MaResult as Result},
-    key::{EncryptionKey, SigningKey},
+    key::{EncryptionKey, SigningKey, ML_KEM_768_CIPHERTEXT_LEN},
 };
 
 pub const MESSAGE_PREFIX: &str = "/ma/";
@@ -339,8 +337,8 @@ impl Message {
 
         self.headers().validate()?;
         let bytes = self.unsigned_headers_cbor()?;
-        let signature =
-            Signature::from_slice(&self.signature).map_err(|_| MaError::InvalidMessageSignature)?;
+        let signature = MlDsaSignature::<MlDsa65>::try_from(self.signature.as_slice())
+            .map_err(|_| MaError::InvalidMessageSignature)?;
         sender_document
             .assertion_method_public_key()?
             .verify(&bytes, &signature)
@@ -350,13 +348,9 @@ impl Message {
     pub fn enclose_for(&self, recipient_document: &Document) -> Result<Envelope> {
         self.headers().validate()?;
 
-        let recipient_public_key =
-            X25519PublicKey::from(recipient_document.key_agreement_public_key_bytes()?);
-        let ephemeral_secret = StaticSecret::random_from_rng(&mut UnwrapErr(SysRng));
-        let ephemeral_public = X25519PublicKey::from(&ephemeral_secret);
-        let shared_secret = ephemeral_secret
-            .diffie_hellman(&recipient_public_key)
-            .to_bytes();
+        let recipient_public_key = recipient_document.key_agreement_public_key_bytes()?;
+        let (ml_kem_ciphertext, shared_secret) =
+            EncryptionKey::encapsulate_to(&recipient_public_key)?;
 
         let encrypted_headers = encrypt(
             &self.headers_cbor()?,
@@ -369,7 +363,7 @@ impl Message {
         )?;
 
         Ok(Envelope {
-            ephemeral_key: ephemeral_public.as_bytes().to_vec(),
+            ml_kem_ciphertext,
             encrypted_content,
             encrypted_headers,
         })
@@ -471,7 +465,7 @@ impl ReplayGuard {
 
 /// An encrypted message envelope for transport.
 ///
-/// Contains an ephemeral X25519 public key and XChaCha20-Poly1305 encrypted
+/// Contains an ML-KEM-768 ciphertext and XChaCha20-Poly1305 encrypted
 /// headers and content. Created by [`Message::enclose_for`] and opened by
 /// [`Envelope::open`] or [`Envelope::open_with_replay_guard`].
 ///
@@ -512,8 +506,8 @@ impl ReplayGuard {
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Envelope {
-    #[serde(rename = "ephemeralKey")]
-    pub ephemeral_key: Vec<u8>,
+    #[serde(rename = "mlKemCiphertext")]
+    pub ml_kem_ciphertext: Vec<u8>,
     #[serde(rename = "encryptedContent")]
     pub encrypted_content: Vec<u8>,
     #[serde(rename = "encryptedHeaders")]
@@ -522,11 +516,11 @@ pub struct Envelope {
 
 impl Envelope {
     pub fn verify(&self) -> Result<()> {
-        if self.ephemeral_key.is_empty() {
-            return Err(MaError::MissingEnvelopeField("ephemeralKey"));
+        if self.ml_kem_ciphertext.is_empty() {
+            return Err(MaError::MissingEnvelopeField("mlKemCiphertext"));
         }
-        if self.ephemeral_key.len() != 32 {
-            return Err(MaError::InvalidEphemeralKeyLength);
+        if self.ml_kem_ciphertext.len() != ML_KEM_768_CIPHERTEXT_LEN {
+            return Err(MaError::InvalidKemCiphertextLength);
         }
         if self.encrypted_content.is_empty() {
             return Err(MaError::MissingEnvelopeField("encryptedContent"));
@@ -555,7 +549,7 @@ impl Envelope {
     ) -> Result<Message> {
         self.verify()?;
 
-        let shared_secret = compute_shared_secret(&self.ephemeral_key, recipient_key)?;
+        let shared_secret = recipient_key.decapsulate(&self.ml_kem_ciphertext)?;
         let headers = self.decrypt_headers(&shared_secret)?;
         headers.validate()?;
         let content = self.decrypt_content(&shared_secret)?;
@@ -570,7 +564,7 @@ impl Envelope {
     pub(crate) fn decrypt(&self, recipient_key: &EncryptionKey) -> Result<Message> {
         self.verify()?;
 
-        let shared_secret = compute_shared_secret(&self.ephemeral_key, recipient_key)?;
+        let shared_secret = recipient_key.decapsulate(&self.ml_kem_ciphertext)?;
         let headers = self.decrypt_headers(&shared_secret)?;
         headers.validate()?;
         let content = self.decrypt_content(&shared_secret)?;
@@ -588,7 +582,7 @@ impl Envelope {
     ) -> Result<Message> {
         self.verify()?;
 
-        let shared_secret = compute_shared_secret(&self.ephemeral_key, recipient_key)?;
+        let shared_secret = recipient_key.decapsulate(&self.ml_kem_ciphertext)?;
         let headers = self.decrypt_headers(&shared_secret)?;
         let content = self.decrypt_content(&shared_secret)?;
 
@@ -664,17 +658,6 @@ fn validate_message_freshness(created_at: u64, exp: u64) -> Result<()> {
     }
 
     Ok(())
-}
-
-fn compute_shared_secret(
-    ephemeral_key_bytes: &[u8],
-    recipient_key: &EncryptionKey,
-) -> Result<[u8; 32]> {
-    let ephemeral_public = X25519PublicKey::from(
-        <[u8; 32]>::try_from(ephemeral_key_bytes)
-            .map_err(|_| MaError::InvalidEphemeralKeyLength)?,
-    );
-    Ok(recipient_key.shared_secret(&ephemeral_public))
 }
 
 fn derive_symmetric_key(shared_secret: &[u8; 32], label: &str) -> Key {

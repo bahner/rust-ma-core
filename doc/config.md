@@ -17,7 +17,8 @@ functions and delegate persistence to IndexedDB. See
 ## The four keys in SecretBundle
 
 Every 間 endpoint has exactly one `SecretBundle`. It contains four standard
-32-byte keys, each with a distinct role:
+seeds, each with a distinct role (three are 32 bytes; the ML-KEM-768 seed is
+64 bytes):
 
 **`iroh_secret_key`** is the seed for the iroh QUIC transport keypair. iroh
 derives an Ed25519 signing key and an X25519 key exchange key from this seed
@@ -31,17 +32,18 @@ derived from this seed, encoded in base58, becomes the `<ipns-id>` part of
 If you change this key, you get a new DID and all previous associations (inbox
 messages, alias entries pointing to the old DID) are orphaned.
 
-**`did_signing_key`** is the Ed25519 key used to sign DID documents and
-outgoing messages. It appears in the DID document as the `#sign` verification
-method. Recipients use it to verify the `proof` field of your DID document and
-the `signature` field of messages you send.
+**`did_signing_key`** is the 32-byte ML-DSA-65 seed used to sign DID documents
+and outgoing messages. It appears in the DID document as the `#sign`
+verification method. Recipients use it to verify the `proof` field of your DID
+document and the `signature` field of messages you send.
 
-**`did_encryption_key`** is the X25519 key used for message encryption. It
-appears in the DID document as the `#enc` key agreement method. Senders use
-it to encrypt `Envelope` payloads so that only you can decrypt them.
+**`did_encryption_key`** is the 64-byte ML-KEM-768 decapsulation seed used for
+message encryption. It appears in the DID document as the `#enc` key agreement
+method. Senders use it to encapsulate a shared secret for `Envelope` payloads
+so that only you can decapsulate and decrypt them.
 
-All four fields are `[u8; 32]` and are zeroed from memory when the struct is
- dropped, courtesy of the `zeroize` crate.
+All fields are zeroed from memory when the struct is dropped, courtesy of the
+`zeroize` crate.
 
 ## Generating a fresh identity
 
@@ -52,7 +54,7 @@ let bundle = SecretBundle::generate();
 println!("new DID will be: did:ma:{}", bundle.ipns_id()?);
 ```
 
-`SecretBundle::generate()` calls the OS CSPRNG for each of the four keys. The
+`SecretBundle::generate()` calls the OS CSPRNG for each of the four seeds. The
 `created_at` field is set to the current UTC time and never changed — it is a
 creation timestamp for the identity, not a lease.
 

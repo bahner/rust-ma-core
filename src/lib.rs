@@ -114,8 +114,10 @@ pub use identity::{
 };
 pub use ipld_core::ipld::Ipld;
 pub use key::{
-    EncryptionKey, SigningKey, ASSERTION_METHOD_KEY_TYPE, CODEC_ED25519_PUB, CODEC_EDDSA_SIG,
-    CODEC_X25519_PUB, KEY_AGREEMENT_KEY_TYPE,
+    EncryptionKey, SigningKey, ASSERTION_METHOD_KEY_TYPE, CODEC_ML_DSA_65_PUB,
+    CODEC_ML_KEM_768_PUB, KEY_AGREEMENT_KEY_TYPE, ML_DSA_65_PUBLIC_KEY_LEN,
+    ML_DSA_65_SIGNATURE_LEN, ML_KEM_768_CIPHERTEXT_LEN, ML_KEM_768_PUBLIC_KEY_LEN,
+    ML_KEM_768_SEED_LEN,
 };
 pub use msg::{
     decode_content, encode_content, Envelope, Headers, Message, ReplayGuard,

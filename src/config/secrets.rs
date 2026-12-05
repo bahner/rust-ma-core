@@ -1,5 +1,6 @@
-//! Secret bundle: four standard 32-byte keys plus optional user-defined keys,
-//! all stored encrypted on disk in a single file.
+//! Secret bundle: four standard keys (three 32-byte seeds plus a 64-byte
+//! ML-KEM-768 seed) plus optional user-defined 32-byte keys, all stored
+//! encrypted on disk in a single file.
 //!
 //! # Extensibility
 //!
@@ -22,8 +23,10 @@
 //! ```
 //!
 //! The plaintext is a UTF-8 JSON object where every value is a standard
-//! base64-encoded 32-byte key. The four standard keys use fixed field names;
-//! all extra keys live under a nested `"extra"` object:
+//! base64-encoded seed or key. The four standard fields use fixed names;
+//! `iroh`, `ipns`, and `did_signing` are 32 bytes, while `did_encryption` is a
+//! 64-byte ML-KEM-768 seed. All extra keys are 32 bytes and live under a
+//! nested `"extra"` object:
 //!
 //! ```json
 //! {
@@ -111,10 +114,10 @@ pub struct SecretBundle {
     pub iroh_secret_key: [u8; 32],
     /// IPNS publishing secret key.
     pub ipns_secret_key: [u8; 32],
-    /// DID document signing key (Ed25519).
+    /// DID document signing key (ML-DSA-65 seed, 32 bytes).
     pub did_signing_key: [u8; 32],
-    /// DID document encryption key (X25519).
-    pub did_encryption_key: [u8; 32],
+    /// DID document encryption key (ML-KEM-768 seed, 64 bytes).
+    pub did_encryption_key: [u8; 64],
 
     /// RFC 3339 UTC timestamp of when this bundle (identity) was first created.
     /// Set once at generation time and never modified.
@@ -158,7 +161,7 @@ impl SecretBundle {
             iroh_secret_key: [0u8; 32],
             ipns_secret_key: [0u8; 32],
             did_signing_key: [0u8; 32],
-            did_encryption_key: [0u8; 32],
+            did_encryption_key: [0u8; 64],
             created_at: crate::doc::now_iso_utc(),
             extra_keys: HashMap::new(),
         };
@@ -231,26 +234,16 @@ impl SecretBundle {
 
         data.zeroize();
 
-        let decode = |s: &str, field: &str| -> Result<[u8; 32]> {
-            let bytes = B64
-                .decode(s)
-                .map_err(|e| Error::Secrets(format!("base64 decode error in '{field}': {e}")))?;
-            bytes
-                .as_slice()
-                .try_into()
-                .map_err(|_| Error::Secrets(format!("'{field}' must be exactly 32 bytes")))
-        };
-
         let mut extra_keys = HashMap::with_capacity(wire.extra.len());
         for (name, val) in &wire.extra {
-            extra_keys.insert(name.clone(), decode(val, name)?);
+            extra_keys.insert(name.clone(), decode_key::<32>(val, name)?);
         }
 
         Ok(Self {
-            iroh_secret_key: decode(&wire.iroh, "iroh")?,
-            ipns_secret_key: decode(&wire.ipns, "ipns")?,
-            did_signing_key: decode(&wire.did_signing, "did_signing")?,
-            did_encryption_key: decode(&wire.did_encryption, "did_encryption")?,
+            iroh_secret_key: decode_key::<32>(&wire.iroh, "iroh")?,
+            ipns_secret_key: decode_key::<32>(&wire.ipns, "ipns")?,
+            did_signing_key: decode_key::<32>(&wire.did_signing, "did_signing")?,
+            did_encryption_key: decode_key::<64>(&wire.did_encryption, "did_encryption")?,
             created_at: wire.created_at,
             extra_keys,
         })
@@ -395,7 +388,7 @@ impl SecretBundle {
         Ok(identity)
     }
 
-    /// Reconstruct this identity's X25519 key-agreement key.
+    /// Reconstruct this identity's ML-KEM-768 key-agreement key.
     pub fn encryption_key(&self) -> Result<crate::EncryptionKey> {
         let ipns = crate::ipns_from_secret(self.ipns_secret_key)
             .map_err(|error| Error::Secrets(format!("ipns derivation failed: {error}")))?;
@@ -462,6 +455,16 @@ impl SecretBundle {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
+fn decode_key<const N: usize>(encoded: &str, field: &str) -> Result<[u8; N]> {
+    let bytes = B64
+        .decode(encoded)
+        .map_err(|e| Error::Secrets(format!("base64 decode error in '{field}': {e}")))?;
+    bytes
+        .as_slice()
+        .try_into()
+        .map_err(|_| Error::Secrets(format!("'{field}' must be exactly {N} bytes")))
+}
+
 fn validate_key_name(name: &str) -> Result<()> {
     if name.is_empty() {
         return Err(Error::Secrets("key name must not be empty".to_string()));
@@ -479,6 +482,7 @@ fn validate_key_name(name: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{service::MESSAGE_TYPE_MESSAGE, MaExtension, Message};
 
     #[test]
     fn roundtrip_standard_keys() {
@@ -597,6 +601,78 @@ mod tests {
             signing_key.public_key_multibase, sign_vm.public_key_multibase,
             "signing_key() must match the document's assertion method VM"
         );
+    }
+
+    #[test]
+    fn secret_bundle_signs_and_encrypts_end_to_end() {
+        let sender = SecretBundle::generate();
+        let recipient = SecretBundle::generate();
+
+        let sender_document = sender.build_document(MaExtension::new()).unwrap();
+        let recipient_document = recipient.build_document(MaExtension::new()).unwrap();
+
+        let message = Message::new(
+            sender_document.id.clone(),
+            format!("{}#inbox", recipient_document.id),
+            MESSAGE_TYPE_MESSAGE,
+            "text/plain",
+            b"secret bundle end to end",
+            &sender.signing_key().unwrap(),
+        )
+        .unwrap();
+
+        message.verify_with_document(&sender_document).unwrap();
+
+        let envelope = message.enclose_for(&recipient_document).unwrap();
+        let opened = envelope
+            .open(&recipient.encryption_key().unwrap(), &sender_document)
+            .unwrap();
+
+        assert_eq!(opened.payload(), b"secret bundle end to end");
+        assert_eq!(opened.from, sender_document.id);
+        assert_eq!(opened.to, format!("{}#inbox", recipient_document.id));
+    }
+
+    #[test]
+    fn encrypted_bundle_restores_signing_and_encryption_identity() {
+        let sender = SecretBundle::generate();
+        let recipient = SecretBundle::generate();
+
+        let sender_document = sender.build_document(MaExtension::new()).unwrap();
+        let recipient_document = recipient.build_document(MaExtension::new()).unwrap();
+
+        let message = Message::new(
+            sender_document.id.clone(),
+            format!("{}#inbox", recipient_document.id),
+            MESSAGE_TYPE_MESSAGE,
+            "text/plain",
+            b"survives bundle encryption",
+            &sender.signing_key().unwrap(),
+        )
+        .unwrap();
+        let envelope = message.enclose_for(&recipient_document).unwrap();
+
+        let passphrase = "bundle-round-trip-passphrase";
+        let restored_sender =
+            SecretBundle::decrypt(&sender.encrypt(passphrase).unwrap(), passphrase).unwrap();
+        let restored_recipient =
+            SecretBundle::decrypt(&recipient.encrypt(passphrase).unwrap(), passphrase).unwrap();
+
+        let restored_sender_document = restored_sender.build_document(MaExtension::new()).unwrap();
+        let restored_recipient_document = restored_recipient
+            .build_document(MaExtension::new())
+            .unwrap();
+
+        assert_eq!(sender_document.id, restored_sender_document.id);
+        assert_eq!(recipient_document.id, restored_recipient_document.id);
+
+        let opened = envelope
+            .open(
+                &restored_recipient.encryption_key().unwrap(),
+                &restored_sender_document,
+            )
+            .unwrap();
+        assert_eq!(opened.payload(), b"survives bundle encryption");
     }
 
     #[test]
