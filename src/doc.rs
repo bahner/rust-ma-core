@@ -15,7 +15,7 @@ use crate::{
 };
 
 pub const DEFAULT_DID_CONTEXT: &[&str] = &["https://www.w3.org/ns/did/v1.1"];
-pub const DEFAULT_PROOF_TYPE: &str = "MLDSASignature2026";
+pub const DEFAULT_PROOF_TYPE: &str = "MaMLDSASignature2026";
 pub const DEFAULT_PROOF_PURPOSE: &str = "assertionMethod";
 
 /// Returns the current UTC time as an RFC 3339 string with whole-second precision.
