@@ -795,7 +795,7 @@ impl Config {
 
     /// Generate a complete headless config:
     ///
-    /// 1. Generate a fresh [`SecretBundle`] with four random 32-byte keys.
+    /// 1. Generate a fresh [`SecretBundle`] with four random standard seeds.
     /// 2. Encrypt the bundle (using `args.secret_bundle_passphrase` or a
     ///    freshly generated random passphrase).
     /// 3. Write the encrypted bundle to `XDG_CONFIG_HOME/ma/<slug>.bin`

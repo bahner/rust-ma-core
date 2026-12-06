@@ -3,7 +3,7 @@ use unsigned_varint::{decode, encode};
 use crate::error::{MaError, MaResult as Result};
 
 // Well-known multicodec codec identifiers for payload encoding.
-// Key/signature codecs live in key.rs.
+// Key codecs live in key.rs.
 // Source: https://github.com/multiformats/multicodec/blob/master/table.csv
 pub const CODEC_IDENTITY: u64 = 0x00;
 pub const CODEC_RAW: u64 = 0x55;
@@ -44,15 +44,6 @@ pub fn public_key_multibase_encode(codec: u64, public_key: &[u8]) -> String {
 }
 
 pub fn public_key_multibase_decode(input: &str) -> Result<(u64, Vec<u8>)> {
-    let decoded = multibase_decode(input)?;
-    multicodec_decode(&decoded)
-}
-
-pub fn signature_multibase_encode(codec: u64, signature: &[u8]) -> String {
-    multibase_encode(&multicodec_encode(codec, signature))
-}
-
-pub fn signature_multibase_decode(input: &str) -> Result<(u64, Vec<u8>)> {
     let decoded = multibase_decode(input)?;
     multicodec_decode(&decoded)
 }
@@ -121,24 +112,13 @@ mod tests {
 
     #[test]
     fn public_key_multibase_round_trip() {
-        // Use the Ed25519 public key codec (0xed).
-        let codec = 0xed_u64;
+        // Use the ML-DSA-65 public key codec (0x1211).
+        let codec = 0x1211_u64;
         let key_bytes = [42u8; 32];
         let encoded = public_key_multibase_encode(codec, &key_bytes);
         let (decoded_codec, decoded_bytes) = public_key_multibase_decode(&encoded).unwrap();
         assert_eq!(decoded_codec, codec);
         assert_eq!(decoded_bytes.as_slice(), &key_bytes);
-    }
-
-    #[test]
-    fn signature_multibase_round_trip() {
-        // Use the EdDSA signature codec (0xd0ed).
-        let codec = 0xd0ed_u64;
-        let sig_bytes = [99u8; 64];
-        let encoded = signature_multibase_encode(codec, &sig_bytes);
-        let (decoded_codec, decoded_bytes) = signature_multibase_decode(&encoded).unwrap();
-        assert_eq!(decoded_codec, codec);
-        assert_eq!(decoded_bytes.as_slice(), &sig_bytes);
     }
 
     #[test]

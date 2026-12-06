@@ -96,8 +96,8 @@ pub enum MaError {
     InvalidUpdatedAt(String),
     #[error("missing envelope field: {0}")]
     MissingEnvelopeField(&'static str),
-    #[error("invalid ephemeral key length")]
-    InvalidEphemeralKeyLength,
+    #[error("invalid ML-KEM ciphertext length")]
+    InvalidKemCiphertextLength,
     #[error("ciphertext too short")]
     CiphertextTooShort,
     #[error("cryptographic operation failed")]

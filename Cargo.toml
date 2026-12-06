@@ -37,13 +37,14 @@ cid = { version = "0.11.3", features = ["serde"] }
 ciborium = "0.2"
 clap = { version = "4", features = ["derive", "env"], optional = true }
 directories = { version = "6", optional = true }
-ed25519-dalek = { version = "3.0", features = ["rand_core"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hex = "0.4"
 ipld-core = { version = "0.4", features = ["serde"] }
 iroh = { version = "^1.5", default-features = false, features = ["tls-ring"], optional = true }
 iroh-base = "^1"
 libp2p-identity = { version = "0.3", features = ["ed25519", "peerid"] }
+ml-dsa = { version = "0.1.2", default-features = false, features = ["alloc", "getrandom", "zeroize"] }
+ml-kem = { version = "0.3.4", default-features = false, features = ["alloc", "getrandom", "zeroize"] }
 multibase = "0.9"
 nanoid = "0.5"
 noyalib = { version = "0.0.63", features = ["compat-serde-yaml"], optional = true }
@@ -58,7 +59,6 @@ tokio = { version = "1.54", features = ["io-util", "rt", "sync", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"], optional = true }
 unsigned-varint = "0.8"
-x25519-dalek = { version = "3.0", features = ["static_secrets"] }
 zeroize = { version = "1", features = ["derive"], optional = true }
 web-time = "1"
 

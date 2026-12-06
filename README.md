@@ -122,10 +122,11 @@ check_cap(&acl, &msg.from, CAP_RPC)?;
 
 `ma-core` covers four concerns and deliberately stays out of everything else:
 
-- **Identity** — `SecretBundle` (four 32-byte keys), `Document`, `Proof`,
-  verification methods. `build_document` signs the whole thing in one call.
+- **Identity** — `SecretBundle` (iroh/IPNS seeds, ML-DSA-65 signing seed,
+  ML-KEM-768 encryption seed), `Document`, `Proof`, verification methods.
+  `build_document` signs the whole thing in one call.
 - **Messaging** — `Message::new` signs and content-hashes. `Envelope` encrypts
-  for a recipient with X25519 + XChaCha20-Poly1305. `ReplayGuard` rejects
+  for a recipient with ML-KEM-768 + XChaCha20-Poly1305. `ReplayGuard` rejects
   replayed envelopes using a sliding timestamp window.
 - **Transport** — `new_ma_endpoint` starts an iroh QUIC endpoint. Register
   services by protocol ID string; each returns an `Inbox<Message>`. Outboxes
@@ -242,8 +243,8 @@ See [doc/wasm.md](doc/wasm.md) for the full wasm story, including the
 
 ## Quick orientation
 
-- **Identity** — `SecretBundle` holds four 32-byte keys (iroh, IPNS, Ed25519
-  signing, X25519 encryption). `SecretBundle::build_document` produces a
+- **Identity** — `SecretBundle` holds four seeds (iroh, IPNS, ML-DSA-65
+  signing, ML-KEM-768 encryption). `SecretBundle::build_document` produces a
   complete signed `Document` ready to publish. See [doc/config.md](doc/config.md).
 - **Messaging** — `Message::new` signs and content-hashes a payload.
   `Envelope` encrypts it for a recipient. `ReplayGuard` blocks duplicates.

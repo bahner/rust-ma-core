@@ -34,7 +34,9 @@ use crate::service::{MESSAGE_TYPE_IDENTITY_PUBLISH_REQUEST, MESSAGE_TYPE_IPFS_RE
 pub struct IdentityPublishRequest {
     /// dag-cbor encoded signed [`Document`].
     pub document: Vec<u8>,
-    /// Raw 32-byte IPNS signing key (Ed25519 seed). Must be zeroized by receiver.
+    /// Raw 32-byte IPNS signing key (Ed25519 seed). IPNS remains classical
+    /// Ed25519; the DID document itself is signed with ML-DSA-65 at the app
+    /// layer. Must be zeroized by receiver.
     pub ipns_secret_key: Vec<u8>,
 }
 
