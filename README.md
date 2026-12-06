@@ -289,3 +289,23 @@ cargo check --all-features
 - [doc/ipfs-publish.md](doc/ipfs-publish.md) — the full wasm→iroh→Kubo publish flow
 - [doc/acl.md](doc/acl.md) — `AclMap` format, deny-wins, group principals
 - [doc/config.md](doc/config.md) — `Config`, `SecretBundle`, native CLI helpers
+
+## Licence
+
+Copyright © 2026 Lars Bahner.
+
+`ma-core` is licensed under the [GNU Affero General Public License, version 3
+only](https://www.gnu.org/licenses/agpl-3.0.html) (AGPL-3.0-only). See
+[LICENSE](LICENSE).
+
+The AGPL is a copyleft licence. If you convey a modified version, you must
+licence the whole work under the AGPL and provide its source; section 13 adds
+the same obligation for a modified version offered to users over a network.
+That is deliberate: changes to `ma-core` are meant to flow back.
+
+This does not restrict the `did:ma` standard itself. The specification is
+published separately in [ma-spec](https://github.com/bahner/ma-spec) and
+permits independent implementations under any terms.
+
+Contributions are accepted under the [Contributor Licence Agreement](CLA.md);
+see [CONTRIBUTING.md](CONTRIBUTING.md).
