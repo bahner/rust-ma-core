@@ -33,6 +33,7 @@ src/
     logging_wasm.rs   — console logging (wasm)
     secrets.rs        — SecretBundle: keygen, encrypt/decrypt, build_document
   constants.rs        — shared string constants
+  cose.rs             — COSE_Sign1 object signing/verification, VerifiedCose
   did.rs              — Did, DID_PREFIX
   doc.rs              — Document, MaExtension, Proof, VerificationMethod
   endpoint.rs         — MaEndpoint trait, DEFAULT_DELIVERY_PROTOCOL_ID
@@ -146,6 +147,38 @@ so `did:ma:foo#bar` and `did:ma:foo` match the same entry.
 - `Envelope` wraps an encrypted `Message` for a specific recipient.
 - `ReplayGuard` uses a sliding window (default `DEFAULT_REPLAY_WINDOW_SECS`) to
   reject duplicate envelope IDs.
+
+---
+
+## COSE object signing
+
+`src/cose.rs` defines the portable statement layer shared by `ma-runtime` and
+`ma-operator`. It is transport-independent and wasm-safe. ma messages still
+authenticate each hop; a `COSE_Sign1` object carries a statement across relays.
+
+- `sign_as(&SigningKey, issuer, data)` signs with the identity's `#sign` key.
+  The issuer must share the signing key's base DID. The protected header is
+  always `alg = -49` (ML-DSA-65), `kid = <base>#sign`, and
+  `content_type = application/cbor`; the object is CBOR tag 18.
+- The payload is the deterministic CBOR map `{ "data": bstr, "issuer": text }`.
+  `issuer` is the acting entity (e.g. `did:ma:<runtime>#room-a`), not the
+  signing runtime. There are no per-entity keys: the host signs, and the
+  issuer field is set by the host, never chosen by the guest.
+- `verify_with_document(bytes, &Document)` validates and proof-verifies the
+  document, requires `kid == <document.id>#sign` to be an assertion method,
+  verifies the signature, and requires the issuer to share the kid's base DID.
+  It therefore needs no separately authenticated document argument.
+- `verify_with_key(bytes, key)` is for a caller that already owns the key. It
+  still enforces the `#sign` kid.
+- `peek_signer(bytes)` returns the kid without verifying; use it only to pick
+  a resolver, never as proof of authorship.
+- Only the outer object is verified. A nested `COSE_Sign1` is ordinary `data`
+  and the consumer chooses whether to verify it.
+- Detached payloads, an unsupported algorithm, a non-`#sign` kid, and a
+  duplicate protected-header label are rejected. `coset` itself polices
+  duplicate labels per RFC 8152 §14.
+- COSE errors use the service-level `Error::Cose`, `Error::CborEncode`, and
+  `Error::CborDecode` variants, not `MaError`.
 
 ---
 

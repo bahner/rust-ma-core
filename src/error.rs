@@ -140,6 +140,15 @@ pub enum Error {
     #[error("message signature verification failed")]
     SignatureVerification,
 
+    #[error("COSE error: {0}")]
+    Cose(String),
+
+    #[error("CBOR encode failed: {0}")]
+    CborEncode(String),
+
+    #[error("CBOR decode failed: {0}")]
+    CborDecode(String),
+
     #[error("replay detected for message {0}")]
     Replay(String),
 

@@ -1,6 +1,6 @@
 [package]
 name = "ma-core"
-version = "0.17.0"
+version = "0.17.1"
 edition = "2021"
 rust-version = "1.99"
 description = "DIDComm service library: inboxes, outboxes, DID document publishing, and transport abstraction"
@@ -35,6 +35,7 @@ bytes = "1.12.2"
 chacha20poly1305 = "0.11"
 cid = { version = "0.11.4", features = ["serde"] }
 ciborium = "0.2"
+coset = "0.4"
 clap = { version = "4", features = ["derive", "env"], optional = true }
 directories = { version = "6", optional = true }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }

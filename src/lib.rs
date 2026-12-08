@@ -70,6 +70,7 @@ pub mod acl;
 #[cfg(feature = "config")]
 pub mod config;
 pub mod constants;
+pub mod cose;
 pub mod did;
 pub mod doc;
 pub mod endpoint;
@@ -103,6 +104,10 @@ pub(crate) mod ttl_queue;
 
 // ─── Re-export DID/message primitives ───────────────────────────────────────
 
+pub use cose::{
+    peek_signer, sign_as, verify_with_document, verify_with_key, VerifiedCose,
+    CONTENT_TYPE_COSE_SIGN1,
+};
 pub use did::{Did, DID_PREFIX};
 pub use doc::{
     now_iso_utc, Document, MaExtension, Proof, VerificationMethod, DEFAULT_DID_CONTEXT,

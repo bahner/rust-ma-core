@@ -402,6 +402,13 @@ impl Document {
         self.verifying_key_for_method(assertion_id)
     }
 
+    /// Return the ML-DSA-65 verifying key for a specific verification method.
+    ///
+    /// `method_id` is the full DID-URL id stored in `verificationMethod`.
+    pub fn verification_method_public_key(&self, method_id: &str) -> Result<VerifyingKey<MlDsa65>> {
+        self.verifying_key_for_method(method_id)
+    }
+
     fn verifying_key_for_method(&self, method_id: &str) -> Result<VerifyingKey<MlDsa65>> {
         let vm = self.get_verification_method_by_id(method_id)?;
         let (codec, public_key_bytes) = public_key_multibase_decode(&vm.public_key_multibase)?;

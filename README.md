@@ -120,7 +120,7 @@ check_cap(&acl, &msg.from, CAP_RPC)?;
 
 ## What the crate covers
 
-`ma-core` covers four concerns and deliberately stays out of everything else:
+`ma-core` covers five concerns and deliberately stays out of everything else:
 
 - **Identity** — `SecretBundle` (iroh/IPNS seeds, ML-DSA-65 signing seed,
   ML-KEM-768 encryption seed), `Document`, `Proof`, verification methods.
@@ -135,6 +135,10 @@ check_cap(&acl, &msg.from, CAP_RPC)?;
 - **Access control** — `AclMap` + `check_cap`. Capability strings, deny-wins
   evaluation, wildcard principals, local fragment IDs, and group principals.
   See [doc/acl.md](doc/acl.md).
+- **Signed statements** — `sign_as` / `verify_with_document` produce and check
+  portable `COSE_Sign1` objects (ML-DSA-65) whose payload names the acting
+  entity as `issuer`. A nested signed object is ordinary data, so a statement
+  can be relayed and countersigned by each hop on the way.
 
 The crate compiles to both native and `wasm32-unknown-unknown`. The same
 identity, messaging, and transport code runs in a browser tab and on a server.
