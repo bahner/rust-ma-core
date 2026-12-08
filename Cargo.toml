@@ -33,14 +33,14 @@ base64 = "0.23"
 blake3 = "1"
 bytes = "1.12.2"
 chacha20poly1305 = "0.11"
-cid = { version = "0.11.3", features = ["serde"] }
+cid = { version = "0.11.4", features = ["serde"] }
 ciborium = "0.2"
 clap = { version = "4", features = ["derive", "env"], optional = true }
 directories = { version = "6", optional = true }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hex = "0.4"
 ipld-core = { version = "0.4", features = ["serde"] }
-iroh = { version = "^1.5", default-features = false, features = ["tls-ring"], optional = true }
+iroh = { version = "^1.6", default-features = false, features = ["tls-ring"], optional = true }
 iroh-base = "^1"
 libp2p-identity = { version = "0.3", features = ["ed25519", "peerid"] }
 ml-dsa = { version = "0.1.2", default-features = false, features = ["alloc", "getrandom", "zeroize"] }
