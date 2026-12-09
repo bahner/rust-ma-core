@@ -12,6 +12,7 @@ pub(crate) async fn new_endpoint(
     recipient_key: EncryptionKey,
     resolver: Arc<dyn DidDocumentResolver>,
     ipv6: bool,
+    relay_urls: &[String],
 ) -> Result<endpoint::IrohEndpoint> {
-    endpoint::IrohEndpoint::new(secret_bytes, recipient_key, resolver, ipv6).await
+    endpoint::IrohEndpoint::new(secret_bytes, recipient_key, resolver, ipv6, relay_urls).await
 }

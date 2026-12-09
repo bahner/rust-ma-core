@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use iroh::{
     endpoint::{presets, Connection, SendStream},
     protocol::{AcceptError, ProtocolHandler, Router},
-    Endpoint, EndpointAddr, EndpointId, SecretKey,
+    Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey,
 };
 use tokio::io::AsyncWriteExt;
 #[cfg(not(target_arch = "wasm32"))]
@@ -127,21 +127,50 @@ pub struct IrohEndpoint {
     connect_locks: ConnectLocks,
 }
 
+/// Build the iroh relay mode from the configured extra relay URLs.
+///
+/// The URLs are added to iroh's default relay map, so the default relays stay
+/// available as fallbacks. iroh probes every configured relay and selects the
+/// lowest-latency healthy one as its home relay; the remaining entries are
+/// used when the home relay becomes unreachable.
+fn relay_mode_from_urls(relay_urls: &[String]) -> Result<RelayMode> {
+    if relay_urls.is_empty() {
+        return Ok(iroh::endpoint::default_relay_mode());
+    }
+
+    let relay_map: RelayMap = iroh::endpoint::default_relay_mode().relay_map();
+    for raw_url in relay_urls {
+        let url: RelayUrl = raw_url
+            .trim()
+            .parse()
+            .map_err(|e| Error::Transport(format!("invalid relay URL '{raw_url}': {e}")))?;
+        relay_map.insert(url.clone(), Arc::new(RelayConfig::from(url)));
+    }
+    debug!(relays = ?relay_urls, "extending the default relay map");
+    Ok(RelayMode::Custom(relay_map))
+}
+
 impl IrohEndpoint {
     /// Create an endpoint from raw 32-byte secret key material.
     ///
     /// When `ipv6` is `false` the endpoint binds an IPv4-only socket
     /// (`0.0.0.0:0`). This suppresses the `NetworkUnreachable` warnings that
     /// appear on hosts without a working IPv6 stack.
+    ///
+    /// `relay_urls` are added to iroh's default relay map. An empty slice uses
+    /// iroh's default relays only.
     pub async fn new(
         secret_bytes: [u8; 32],
         recipient_key: EncryptionKey,
         resolver: Arc<dyn DidDocumentResolver>,
         ipv6: bool,
+        relay_urls: &[String],
     ) -> Result<Self> {
         let secret = SecretKey::from_bytes(&secret_bytes);
+        let relay_mode = relay_mode_from_urls(relay_urls)?;
         let endpoint = if ipv6 {
             Endpoint::builder(presets::N0)
+                .relay_mode(relay_mode)
                 .secret_key(secret)
                 .bind()
                 .await
@@ -149,6 +178,7 @@ impl IrohEndpoint {
         } else {
             #[cfg(not(target_arch = "wasm32"))]
             let ep = Endpoint::builder(presets::N0)
+                .relay_mode(relay_mode)
                 .secret_key(secret)
                 .clear_ip_transports()
                 .bind_addr("0.0.0.0:0")
@@ -158,6 +188,7 @@ impl IrohEndpoint {
                 .map_err(|e| Error::Transport(format!("endpoint bind failed: {e}")))?;
             #[cfg(target_arch = "wasm32")]
             let ep = Endpoint::builder(presets::N0)
+                .relay_mode(relay_mode)
                 .secret_key(secret)
                 .bind()
                 .await
@@ -696,10 +727,11 @@ impl IrohEndpoint {
 
         let mut addr = EndpointAddr::new(target_id);
 
-        // Add local relay URL as a routing hint.
-        // DNS-based address lookup is not available in wasm_browser, so without
-        // a relay hint the connect will time out. Both endpoints use the N0
-        // preset whose relays interconnect, so any N0 relay URL is a valid hint.
+        // Add the local home relay URL as a routing hint.
+        // Address lookup without a relay hint can be slow in wasm_browser, so the
+        // hint gives the connect a relay path immediately. iroh still runs address
+        // lookup in parallel and adds the peer's advertised home relay, which is
+        // what makes mixed relay maps (custom plus default) work.
         if let Some(relay_url) = self.endpoint.addr().relay_urls().next() {
             addr = addr.with_relay_url(relay_url.clone());
         }
@@ -1089,12 +1121,13 @@ fn message_created_at_secs(created_at: f64) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{skip_resolver_verification, InboundSecurity, IrohEndpoint};
+    use super::{relay_mode_from_urls, skip_resolver_verification, InboundSecurity, IrohEndpoint};
     use crate::{
         generate_identity_from_secret, Did, DidDocumentResolver, Document, EncryptionKey, MaError,
         Message, SigningKey,
     };
     use async_trait::async_trait;
+    use iroh::RelayMode;
     use std::sync::Arc;
 
     struct RejectResolver;
@@ -1331,6 +1364,32 @@ mod tests {
         Document::new(&did, &did)
     }
 
+    #[test]
+    fn empty_relay_urls_use_the_default_relay_mode() {
+        let mode = relay_mode_from_urls(&[]).expect("default relay mode");
+        assert_eq!(mode, iroh::endpoint::default_relay_mode());
+    }
+
+    #[test]
+    fn custom_relay_urls_extend_the_default_relay_map() {
+        let mode = relay_mode_from_urls(&["https://relay.example".to_string()])
+            .expect("custom relay mode");
+        let RelayMode::Custom(map) = mode else {
+            panic!("expected a custom relay map");
+        };
+        assert!(map.contains(&"https://relay.example".parse().expect("relay URL")));
+        assert_eq!(
+            map.len(),
+            iroh::endpoint::default_relay_mode().relay_map().len() + 1
+        );
+    }
+
+    #[test]
+    fn invalid_relay_url_is_rejected() {
+        let error = relay_mode_from_urls(&["not a relay".to_string()]).expect_err("invalid URL");
+        assert!(matches!(error, crate::Error::Transport(_)));
+    }
+
     // ─── IrohEndpoint service/router lifecycle tests ─────────────────────────
 
     fn test_secret() -> [u8; 32] {
@@ -1354,7 +1413,7 @@ mod tests {
         )
         .expect("valid encryption DID");
         let key = EncryptionKey::generate(did).expect("encryption key");
-        IrohEndpoint::new(secret, key, resolver, ipv6)
+        IrohEndpoint::new(secret, key, resolver, ipv6, &[])
             .await
             .expect("test endpoint")
     }

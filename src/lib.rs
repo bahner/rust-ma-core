@@ -164,6 +164,9 @@ pub use outbox::Outbox;
 ///
 /// This keeps the transport backend type internal while exposing
 /// [`MaEndpoint`] and [`Outbox`] as stable API surfaces.
+///
+/// Equivalent to [`new_ma_endpoint_with_relays`] with no extra relays, i.e.
+/// iroh's default relay map only.
 #[cfg(feature = "iroh")]
 pub async fn new_ma_endpoint(
     secret_bytes: [u8; 32],
@@ -171,7 +174,28 @@ pub async fn new_ma_endpoint(
     resolver: std::sync::Arc<dyn DidDocumentResolver>,
     ipv6: bool,
 ) -> Result<Box<dyn MaEndpoint>> {
-    let endpoint = iroh::new_endpoint(secret_bytes, recipient_key, resolver, ipv6).await?;
+    new_ma_endpoint_with_relays(secret_bytes, recipient_key, resolver, ipv6, &[]).await
+}
+
+/// Create a ma endpoint backend with additional iroh relay servers.
+///
+/// `relay_urls` are added to iroh's default relay map. iroh probes every
+/// configured relay, selects the lowest-latency healthy one as its home relay,
+/// and keeps the remaining entries as automatic fallbacks. An empty slice uses
+/// iroh's default relays only.
+///
+/// # Errors
+/// Returns an error if a relay URL is invalid or the endpoint fails to bind.
+#[cfg(feature = "iroh")]
+pub async fn new_ma_endpoint_with_relays(
+    secret_bytes: [u8; 32],
+    recipient_key: EncryptionKey,
+    resolver: std::sync::Arc<dyn DidDocumentResolver>,
+    ipv6: bool,
+    relay_urls: &[String],
+) -> Result<Box<dyn MaEndpoint>> {
+    let endpoint =
+        iroh::new_endpoint(secret_bytes, recipient_key, resolver, ipv6, relay_urls).await?;
     Ok(Box::new(endpoint))
 }
 
