@@ -165,8 +165,8 @@ pub use outbox::Outbox;
 /// This keeps the transport backend type internal while exposing
 /// [`MaEndpoint`] and [`Outbox`] as stable API surfaces.
 ///
-/// Equivalent to [`new_ma_endpoint_with_relays`] with no extra relays, i.e.
-/// iroh's default relay map only.
+/// Equivalent to [`new_ma_endpoint_with_relays`] with no extra relays, i.e. the
+/// bundled [`constants::DEFAULT_RELAY_URL`] plus iroh's default relay map.
 #[cfg(feature = "iroh")]
 pub async fn new_ma_endpoint(
     secret_bytes: [u8; 32],
@@ -179,10 +179,11 @@ pub async fn new_ma_endpoint(
 
 /// Create a ma endpoint backend with additional iroh relay servers.
 ///
-/// `relay_urls` are added to iroh's default relay map. iroh probes every
-/// configured relay, selects the lowest-latency healthy one as its home relay,
-/// and keeps the remaining entries as automatic fallbacks. An empty slice uses
-/// iroh's default relays only.
+/// The bundled [`constants::DEFAULT_RELAY_URL`] and `relay_urls` are added to
+/// iroh's default relay map. iroh probes every configured relay, selects the
+/// lowest-latency healthy one as its home relay, and keeps the remaining
+/// entries as automatic fallbacks. An empty slice still includes the bundled
+/// relay and iroh's default relays.
 ///
 /// # Errors
 /// Returns an error if a relay URL is invalid or the endpoint fails to bind.

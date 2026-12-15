@@ -17,3 +17,16 @@ pub fn blake3_content_label() -> &'static str {
 
 pub const BLAKE3_HEADERS_LABEL: &str = NAME;
 pub const BLAKE3_SUM_SIZE: usize = 32;
+
+/// Bundled iroh relay added to every endpoint's relay map.
+///
+/// It joins iroh's default relay map alongside any configured `relay_urls`.
+/// iroh probes every relay and picks the lowest-latency healthy one as its
+/// home relay, keeping the others as automatic fallbacks.
+pub const DEFAULT_RELAY_URL: &str = "https://iroh-relay.xn--nf5a.link";
+
+/// Bundled IPFS HTTP gateway base URL used by browser clients.
+///
+/// Callers append `/ipfs/<cid>` or `/ipns/<name>`. The value is the base URL
+/// without a trailing slash.
+pub const DEFAULT_IPFS_GATEWAY_URL: &str = "https://ipfs.xn--nf5a.link";

@@ -157,6 +157,10 @@ traversal transparently. Two peers behind different NATs can dial each other
 directly without a relay in most network environments; a relay is used only as
 a last resort when direct connection genuinely cannot be established.
 
+Every endpoint includes the bundled relay (`constants::DEFAULT_RELAY_URL`) on
+top of iroh's default relay map; extra relays can be added with
+`new_ma_endpoint_with_relays`.
+
 From `ma-core`'s perspective, the nicest thing about iroh is that dialling
 a peer requires nothing but its endpoint ID — a 32-byte public key. There is
 no IP address to manage, no DNS, no port forwarding. An actor publishes its

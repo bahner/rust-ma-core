@@ -15,6 +15,7 @@ use tracing::debug;
 #[cfg(not(target_arch = "wasm32"))]
 use tracing::warn;
 
+use crate::constants::DEFAULT_RELAY_URL;
 use crate::endpoint::{MaEndpoint, DEFAULT_INBOX_CAPACITY};
 use crate::error::{Error, Result};
 use crate::inbox::Inbox;
@@ -127,26 +128,35 @@ pub struct IrohEndpoint {
     connect_locks: ConnectLocks,
 }
 
-/// Build the iroh relay mode from the configured extra relay URLs.
-///
-/// The URLs are added to iroh's default relay map, so the default relays stay
-/// available as fallbacks. iroh probes every configured relay and selects the
-/// lowest-latency healthy one as its home relay; the remaining entries are
-/// used when the home relay becomes unreachable.
-fn relay_mode_from_urls(relay_urls: &[String]) -> Result<RelayMode> {
-    if relay_urls.is_empty() {
-        return Ok(iroh::endpoint::default_relay_mode());
-    }
+/// Insert one relay URL into an iroh relay map.
+fn insert_relay(relay_map: &RelayMap, raw_url: &str) -> Result<()> {
+    let url: RelayUrl = raw_url
+        .trim()
+        .parse()
+        .map_err(|e| Error::Transport(format!("invalid relay URL '{raw_url}': {e}")))?;
+    relay_map.insert(url.clone(), Arc::new(RelayConfig::from(url)));
+    Ok(())
+}
 
+/// Build the iroh relay mode from the bundled relay and configured extra relay
+/// URLs.
+///
+/// [`DEFAULT_RELAY_URL`] and the configured URLs are added to iroh's default
+/// relay map, so the default relays stay available as fallbacks. iroh probes
+/// every configured relay and selects the lowest-latency healthy one as its
+/// home relay; the remaining entries are used when the home relay becomes
+/// unreachable.
+fn relay_mode_from_urls(relay_urls: &[String]) -> Result<RelayMode> {
     let relay_map: RelayMap = iroh::endpoint::default_relay_mode().relay_map();
+    insert_relay(&relay_map, DEFAULT_RELAY_URL)?;
     for raw_url in relay_urls {
-        let url: RelayUrl = raw_url
-            .trim()
-            .parse()
-            .map_err(|e| Error::Transport(format!("invalid relay URL '{raw_url}': {e}")))?;
-        relay_map.insert(url.clone(), Arc::new(RelayConfig::from(url)));
+        insert_relay(&relay_map, raw_url)?;
     }
-    debug!(relays = ?relay_urls, "extending the default relay map");
+    debug!(
+        bundled = DEFAULT_RELAY_URL,
+        extra = ?relay_urls,
+        "extending the default relay map"
+    );
     Ok(RelayMode::Custom(relay_map))
 }
 
@@ -157,8 +167,9 @@ impl IrohEndpoint {
     /// (`0.0.0.0:0`). This suppresses the `NetworkUnreachable` warnings that
     /// appear on hosts without a working IPv6 stack.
     ///
-    /// `relay_urls` are added to iroh's default relay map. An empty slice uses
-    /// iroh's default relays only.
+    /// [`DEFAULT_RELAY_URL`] and `relay_urls` are added to iroh's default relay
+    /// map. An empty slice still includes the bundled relay and iroh's default
+    /// relays.
     pub async fn new(
         secret_bytes: [u8; 32],
         recipient_key: EncryptionKey,
@@ -1365,9 +1376,20 @@ mod tests {
     }
 
     #[test]
-    fn empty_relay_urls_use_the_default_relay_mode() {
+    fn empty_relay_urls_include_the_bundled_relay() {
         let mode = relay_mode_from_urls(&[]).expect("default relay mode");
-        assert_eq!(mode, iroh::endpoint::default_relay_mode());
+        let RelayMode::Custom(map) = mode else {
+            panic!("expected a custom relay map");
+        };
+        assert!(map.contains(
+            &crate::constants::DEFAULT_RELAY_URL
+                .parse()
+                .expect("bundled relay")
+        ));
+        assert_eq!(
+            map.len(),
+            iroh::endpoint::default_relay_mode().relay_map().len() + 1
+        );
     }
 
     #[test]
@@ -1377,7 +1399,25 @@ mod tests {
         let RelayMode::Custom(map) = mode else {
             panic!("expected a custom relay map");
         };
+        assert!(map.contains(
+            &crate::constants::DEFAULT_RELAY_URL
+                .parse()
+                .expect("bundled relay")
+        ));
         assert!(map.contains(&"https://relay.example".parse().expect("relay URL")));
+        assert_eq!(
+            map.len(),
+            iroh::endpoint::default_relay_mode().relay_map().len() + 2
+        );
+    }
+
+    #[test]
+    fn configured_bundled_relay_does_not_duplicate_the_entry() {
+        let mode = relay_mode_from_urls(&[crate::constants::DEFAULT_RELAY_URL.to_string()])
+            .expect("custom relay mode");
+        let RelayMode::Custom(map) = mode else {
+            panic!("expected a custom relay map");
+        };
         assert_eq!(
             map.len(),
             iroh::endpoint::default_relay_mode().relay_map().len() + 1
